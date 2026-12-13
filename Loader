@@ -1,23 +1,21 @@
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
 
--- Ожидание загрузки игрока, если скрипт запущен слишком рано (например, через autoexec)
 if not player then
     Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
     player = Players.LocalPlayer
 end
 
--- Ссылки на твои скрипты (замени на свои raw-ссылки с GitHub)
-local mainScriptUrl = "https://githubusercontent.com"
-local altScriptUrl = "https://githubusercontent.com"
+local mainScriptUrl = "https://raw.githubusercontent.com/LimeCVC/BSS/refs/heads/main/Atlas1.2"
+local altScriptUrl = "https://raw.githubusercontent.com/LimeCVC/BSS/refs/heads/main/Atlas1.0"
 
--- Список ников для второго скрипта
 local altAccounts = {
     ["LimeCVC_1"] = true,
     ["LimeCVC_2"] = true,
     ["LimeCVC_3"] = true,
     ["LimeCVC_4"] = true,
-    ["LimeCVC_5"] = true
+    ["LimeCVC_5"] = true,
+    ["LimeTWINK"] = true
 }
 
 local function loadScript(url)
@@ -37,7 +35,6 @@ local function loadScript(url)
     end
 end
 
--- Проверка ника и запуск
 if player.Name == "LimeCVC" then
     loadScript(mainScriptUrl)
 elseif altAccounts[player.Name] then

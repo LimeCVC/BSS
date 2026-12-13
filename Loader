@@ -1,0 +1,47 @@
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+
+-- Ожидание загрузки игрока, если скрипт запущен слишком рано (например, через autoexec)
+if not player then
+    Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+    player = Players.LocalPlayer
+end
+
+-- Ссылки на твои скрипты (замени на свои raw-ссылки с GitHub)
+local mainScriptUrl = "https://githubusercontent.com"
+local altScriptUrl = "https://githubusercontent.com"
+
+-- Список ников для второго скрипта
+local altAccounts = {
+    ["LimeCVC_1"] = true,
+    ["LimeCVC_2"] = true,
+    ["LimeCVC_3"] = true,
+    ["LimeCVC_4"] = true,
+    ["LimeCVC_5"] = true
+}
+
+local function loadScript(url)
+    local success, result = pcall(function()
+        return game:HttpGet(url)
+    end)
+    
+    if success and result then
+        local func, err = loadstring(result)
+        if func then
+            func()
+        else
+            warn("Ошибка синтаксиса в загруженном скрипте: " .. tostring(err))
+        end
+    else
+        warn("Не удалось скачать скрипт с GitHub: " .. tostring(result))
+    end
+end
+
+-- Проверка ника и запуск
+if player.Name == "LimeCVC" then
+    loadScript(mainScriptUrl)
+elseif altAccounts[player.Name] then
+    loadScript(altScriptUrl)
+else
+    warn("Ник " .. player.Name .. " не найден в списке.")
+end

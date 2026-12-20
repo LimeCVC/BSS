@@ -1,0 +1,263 @@
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+
+if not player then
+	Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+	player = Players.LocalPlayer
+end
+
+local mainScriptUrl = "https://raw.githubusercontent.com/LimeCVC/BSS/refs/heads/main/LaunchMain"
+local altScriptUrl = "https://raw.githubusercontent.com/LimeCVC/BSS/refs/heads/main/Atlas1.2"
+
+local altAccounts = {
+	["LimeCVC_1"] = true,
+	["LimeCVC_2"] = true,
+	["LimeCVC_3"] = true,
+	["LimeCVC_4"] = true,
+	["LimeCVC_5"] = true,
+	["LimeTWINK"] = true,
+}
+
+local ROOT_DIR = "AtlasProfiles"
+
+local hasFileApi = (type(makefolder) == "function")
+	and (type(isfolder) == "function")
+	and (type(writefile) == "function")
+	and (type(readfile) == "function")
+
+local function normalizePath(path)
+	if type(path) ~= "string" then
+		return ""
+	end
+	local p = path:gsub("\\", "/"):gsub("^%./", ""):gsub("^/+", "")
+	-- Защита от выхода за пределы профиля через ..
+	local parts = {}
+	for part in p:gmatch("[^/]+") do
+		if part == ".." then
+			if #parts > 0 then
+				table.remove(parts)
+			end
+		elseif part ~= "." and part ~= "" then
+			table.insert(parts, part)
+		end
+	end
+	return table.concat(parts, "/")
+end
+
+local function ensureDir(dirPath)
+	if not hasFileApi or dirPath == "" then
+		return
+	end
+	local current = ""
+	for part in dirPath:gmatch("[^/]+") do
+		current = current == "" and part or (current .. "/" .. part)
+		local ok, exists = pcall(isfolder, current)
+		if not (ok and exists) then
+			pcall(makefolder, current)
+		end
+	end
+end
+
+local function setupAccountWorkspace(accountName)
+	if not hasFileApi then
+		warn("[AtlasLauncher] Файловый API экзекутора недоступен — изоляция отключена.")
+		return
+	end
+
+	local profileDir = ROOT_DIR .. "/" .. accountName
+	ensureDir(ROOT_DIR)
+	ensureDir(profileDir)
+
+	local function toProfilePath(path)
+		local clean = normalizePath(path)
+		if clean == "" then
+			return profileDir
+		end
+		-- Не дублируем префикс, если скрипт сам обратился к AtlasProfiles/<Nick>/...
+		if clean == profileDir or clean:sub(1, #profileDir + 1) == (profileDir .. "/") then
+			return clean
+		end
+		return profileDir .. "/" .. clean
+	end
+
+	local function ensureParentFolder(fullPath)
+		local parent = fullPath:match("^(.*)/[^/]+$")
+		if parent and parent ~= "" then
+			ensureDir(parent)
+		end
+	end
+
+	local origMakeFolder = makefolder
+	local origIsFolder = isfolder
+	local origWriteFile = writefile
+	local origAppendFile = type(appendfile) == "function" and appendfile or nil
+	local origReadFile = readfile
+	local origIsFile = type(isfile) == "function" and isfile or nil
+	local origListFiles = type(listfiles) == "function" and listfiles or nil
+	local origDelFile = type(delfile) == "function" and delfile or nil
+	local origDelFolder = type(delfolder) == "function" and delfolder or nil
+	local origLoadFile = type(loadfile) == "function" and loadfile or nil
+	local origGetCustomAsset = type(getcustomasset) == "function" and getcustomasset or nil
+
+	local env = (type(getgenv) == "function" and getgenv()) or _G
+
+	env.makefolder = function(path)
+		return origMakeFolder(toProfilePath(path))
+	end
+
+	env.isfolder = function(path)
+		return origIsFolder(toProfilePath(path))
+	end
+
+	env.writefile = function(path, content)
+		local full = toProfilePath(path)
+		ensureParentFolder(full)
+		return origWriteFile(full, content)
+	end
+
+	if origAppendFile then
+		env.appendfile = function(path, content)
+			local full = toProfilePath(path)
+			ensureParentFolder(full)
+			return origAppendFile(full, content)
+		end
+	end
+
+	env.readfile = function(path)
+		return origReadFile(toProfilePath(path))
+	end
+
+	if origIsFile then
+		env.isfile = function(path)
+			return origIsFile(toProfilePath(path))
+		end
+	end
+
+	if origListFiles then
+		env.listfiles = function(path)
+			local target = (path == nil or path == "") and profileDir or toProfilePath(path)
+			local ok, list = pcall(origListFiles, target)
+			if not ok or type(list) ~= "table" then
+				return list
+			end
+			local prefix = profileDir:gsub("\\", "/") .. "/"
+			local mapped = {}
+			for i, item in ipairs(list) do
+				local norm = tostring(item):gsub("\\", "/")
+				if norm:sub(1, #prefix) == prefix then
+					mapped[i] = norm:sub(#prefix + 1)
+				else
+					mapped[i] = norm
+				end
+			end
+			return mapped
+		end
+	end
+
+	if origDelFile then
+		env.delfile = function(path)
+			return origDelFile(toProfilePath(path))
+		end
+	end
+
+	if origDelFolder then
+		env.delfolder = function(path)
+			return origDelFolder(toProfilePath(path))
+		end
+	end
+
+	if origLoadFile then
+		env.loadfile = function(path)
+			return origLoadFile(toProfilePath(path))
+		end
+	end
+
+	if origGetCustomAsset then
+		env.getcustomasset = function(path, ...)
+			return origGetCustomAsset(toProfilePath(path), ...)
+		end
+	end
+
+	print("[AtlasLauncher] Профиль подключён: " .. profileDir)
+end
+
+local function loadScript(url)
+	local success, result = pcall(function()
+		return game:HttpGet(url)
+	end)
+
+	if not (success and result) then
+		warn("Не удалось скачать скрипт с GitHub: " .. tostring(result))
+		return
+	end
+
+	local func, err = loadstring(result)
+	if not func then
+		warn("Ошибка синтаксиса в загруженном скрипте: " .. tostring(err))
+		return
+	end
+
+	local g = (type(getgenv) == "function") and getgenv() or nil
+	local renv = (type(getrenv) == "function") and getrenv() or nil
+	local baseEnv = (type(getfenv) == "function") and getfenv(0) or _G
+
+	local fileOverrides = {
+		makefolder = g and rawget(g, "makefolder"),
+		isfolder = g and rawget(g, "isfolder"),
+		writefile = g and rawget(g, "writefile"),
+		appendfile = g and rawget(g, "appendfile"),
+		readfile = g and rawget(g, "readfile"),
+		isfile = g and rawget(g, "isfile"),
+		listfiles = g and rawget(g, "listfiles"),
+		delfile = g and rawget(g, "delfile"),
+		delfolder = g and rawget(g, "delfolder"),
+		loadfile = g and rawget(g, "loadfile"),
+		getcustomasset = g and rawget(g, "getcustomasset"),
+	}
+
+	if type(setfenv) == "function" then
+		local chunkEnv
+		chunkEnv = setmetatable({}, {
+			__index = function(_, k)
+				if fileOverrides[k] ~= nil then
+					return fileOverrides[k]
+				end
+				if g then
+					local ok, val = pcall(function() return g[k] end)
+					if ok and val ~= nil then
+						return val
+					end
+				end
+				if baseEnv and baseEnv[k] ~= nil then
+					return baseEnv[k]
+				end
+				if renv then
+					local ok, val = pcall(function() return renv[k] end)
+					if ok and val ~= nil then
+						return val
+					end
+				end
+				return _G[k]
+			end,
+			__newindex = function(_, k, v)
+				if g then
+					pcall(function() g[k] = v end)
+				end
+				rawset(chunkEnv, k, v)
+			end,
+		})
+		pcall(setfenv, func, chunkEnv)
+	end
+
+	func()
+end
+
+if player.Name == "LimeCVC" then
+	setupAccountWorkspace(player.Name)
+	loadScript(mainScriptUrl)
+elseif altAccounts[player.Name] then
+	setupAccountWorkspace(player.Name)
+	loadScript(altScriptUrl)
+else
+	warn("Ник " .. player.Name .. " не найден в списке.")
+end

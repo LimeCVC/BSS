@@ -21,7 +21,6 @@ local altAccounts = {
 	["LimeTWINK"] = true,
 }
 
--- Координаты ульев (X, Y=5.9, Z)
 local hivePositions = {
 	["LimeCVC"]   = Vector3.new(-185, 5.9, 330),
 	["LimeCVC_1"] = Vector3.new(-150, 5.9, 330),
@@ -32,10 +31,6 @@ local hivePositions = {
 }
 
 local ROOT_DIR = "AtlasProfiles"
-
--- =========================
--- ЛОГИКА ПРОВЕРКИ И ХОДЬБЫ К УЛЬЮ
--- =========================
 
 local function hasClaimedHive(plr)
 	local honeycombs = Workspace:FindFirstChild("Honeycombs")
@@ -91,7 +86,6 @@ local function walkToPosition(targetPos, maxAttempts)
 				end
 			end
 		else
-			-- Если путь не построился, идём напрямую через MoveTo
 			hum:MoveTo(targetPos)
 			hum.MoveToFinished:Wait()
 		end
@@ -106,7 +100,6 @@ local function walkToPosition(targetPos, maxAttempts)
 end
 
 local function pressClaimKey(targetPos)
-	-- Пробуем ProximityPrompt рядом с координатами улья
 	local honeycombs = Workspace:FindFirstChild("Honeycombs")
 	if honeycombs and type(fireproximityprompt) == "function" then
 		local closestPrompt, closestDist = nil, 15
@@ -150,8 +143,7 @@ local function ensureHiveClaimed(accountName)
 
 	print("[AtlasLauncher] Улей не занят. Идём к координатам: " .. tostring(targetPos))
 	walkToPosition(targetPos, 4)
-
-	-- Пробуем занять улей (до 10 попыток)
+	
 	for i = 1, 10 do
 		if hasClaimedHive(player) then
 			print("[AtlasLauncher] Улей успешно занят!")
@@ -164,10 +156,6 @@ local function ensureHiveClaimed(accountName)
 	warn("[AtlasLauncher] Не удалось подтвердить занятие улья за 10 попыток.")
 	return hasClaimedHive(player)
 end
-
--- =========================
--- ИЗОЛЯЦИЯ WORKSPACE И ЗАГРУЗКА
--- =========================
 
 local hasFileApi = (type(makefolder) == "function")
 	and (type(isfolder) == "function")
@@ -398,10 +386,6 @@ local function loadScript(url)
 
 	func()
 end
-
--- =========================
--- ТОЧКА ВХОДА
--- =========================
 
 if player.Name == "LimeCVC" then
 	if ensureHiveClaimed(player.Name) then

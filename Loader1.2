@@ -1,6 +1,9 @@
 local Players = game:GetService("Players")
-local player = Players.LocalPlayer
+local PathfindingService = game:GetService("PathfindingService")
+local Workspace = game:GetService("Workspace")
+local VirtualInputManager = game:GetService("VirtualInputManager")
 
+local player = Players.LocalPlayer
 if not player then
 	Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
 	player = Players.LocalPlayer
@@ -18,7 +21,153 @@ local altAccounts = {
 	["LimeTWINK"] = true,
 }
 
+-- Координаты ульев (X, Y=5.9, Z)
+local hivePositions = {
+	["LimeCVC"]   = Vector3.new(-185, 5.9, 330),
+	["LimeCVC_1"] = Vector3.new(-150, 5.9, 330),
+	["LimeCVC_2"] = Vector3.new(-115, 5.9, 330),
+	["LimeCVC_3"] = Vector3.new(-75,  5.9, 330),
+	["LimeCVC_4"] = Vector3.new(-40,  5.9, 330),
+	["LimeCVC_5"] = Vector3.new(0,    5.9, 330),
+}
+
 local ROOT_DIR = "AtlasProfiles"
+
+-- =========================
+-- ЛОГИКА ПРОВЕРКИ И ХОДЬБЫ К УЛЬЮ
+-- =========================
+
+local function hasClaimedHive(plr)
+	local honeycombs = Workspace:FindFirstChild("Honeycombs")
+	if not honeycombs then
+		return false
+	end
+
+	for _, hive in ipairs(honeycombs:GetChildren()) do
+		local owner = hive:FindFirstChild("Owner")
+		if owner and (owner.Value == plr or owner.Value == plr.Name or owner.Value == plr.UserId) then
+			return true
+		end
+	end
+	return false
+end
+
+local function waitForCharacter()
+	local char = player.Character or player.CharacterAdded:Wait()
+	local hum = char:WaitForChild("Humanoid")
+	local hrp = char:WaitForChild("HumanoidRootPart")
+	return char, hum, hrp
+end
+
+local function walkToPosition(targetPos, maxAttempts)
+	maxAttempts = maxAttempts or 3
+	local _, hum, hrp = waitForCharacter()
+
+	for attempt = 1, maxAttempts do
+		local path = PathfindingService:CreatePath({
+			AgentRadius = 2,
+			AgentHeight = 5,
+			AgentCanJump = true,
+		})
+
+		local ok = pcall(function()
+			path:ComputeAsync(hrp.Position, targetPos)
+		end)
+
+		if ok and path.Status == Enum.PathStatus.Success then
+			local waypoints = path:GetWaypoints()
+			for i = 2, #waypoints do
+				local wp = waypoints[i]
+				if wp.Action == Enum.PathWaypointAction.Jump then
+					hum.Jump = true
+				end
+				hum:MoveTo(wp.Position)
+				local reached = hum.MoveToFinished:Wait()
+				if not reached then
+					break
+				end
+				if (hrp.Position - targetPos).Magnitude < 5 then
+					return true
+				end
+			end
+		else
+			-- Если путь не построился, идём напрямую через MoveTo
+			hum:MoveTo(targetPos)
+			hum.MoveToFinished:Wait()
+		end
+
+		if (hrp.Position - targetPos).Magnitude < 6 then
+			return true
+		end
+		task.wait(0.3)
+	end
+
+	return (hrp.Position - targetPos).Magnitude < 8
+end
+
+local function pressClaimKey(targetPos)
+	-- Пробуем ProximityPrompt рядом с координатами улья
+	local honeycombs = Workspace:FindFirstChild("Honeycombs")
+	if honeycombs and type(fireproximityprompt) == "function" then
+		local closestPrompt, closestDist = nil, 15
+		for _, obj in ipairs(honeycombs:GetDescendants()) do
+			if obj:IsA("ProximityPrompt") and obj.Enabled then
+				local parentPart = obj.Parent
+				if parentPart and parentPart:IsA("BasePart") then
+					local d = (parentPart.Position - targetPos).Magnitude
+					if d < closestDist then
+						closestDist = d
+						closestPrompt = obj
+					end
+				end
+			end
+		end
+		if closestPrompt then
+			pcall(fireproximityprompt, closestPrompt)
+			return
+		end
+	end
+
+	-- Fallback: обычное нажатие клавиши E
+	pcall(function()
+		VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+		task.wait(0.15)
+		VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+	end)
+end
+
+local function ensureHiveClaimed(accountName)
+	if hasClaimedHive(player) then
+		print("[AtlasLauncher] Улей уже занят. Запускаем скрипт.")
+		return true
+	end
+
+	local targetPos = hivePositions[accountName]
+	if not targetPos then
+		warn("[AtlasLauncher] Координаты улья для " .. accountName .. " не заданы!")
+		return false
+	end
+
+	print("[AtlasLauncher] Улей не занят. Идём к координатам: " .. tostring(targetPos))
+	walkToPosition(targetPos, 4)
+
+	-- Пробуем занять улей (до 10 попыток)
+	for i = 1, 10 do
+		if hasClaimedHive(player) then
+			print("[AtlasLauncher] Улей успешно занят!")
+			return true
+		end
+		pressClaimKey(targetPos)
+		task.wait(0.8)
+	end
+
+	warn("[AtlasLauncher] Не удалось подтвердить занятие улья за 10 попыток.")
+	return hasClaimedHive(player)
+end
+
+-- =========================
+-- ИЗОЛЯЦИЯ WORKSPACE И ЗАГРУЗКА
+-- =========================
 
 local hasFileApi = (type(makefolder) == "function")
 	and (type(isfolder) == "function")
@@ -30,7 +179,6 @@ local function normalizePath(path)
 		return ""
 	end
 	local p = path:gsub("\\", "/"):gsub("^%./", ""):gsub("^/+", "")
-	-- Защита от выхода за пределы профиля через ..
 	local parts = {}
 	for part in p:gmatch("[^/]+") do
 		if part == ".." then
@@ -73,7 +221,6 @@ local function setupAccountWorkspace(accountName)
 		if clean == "" then
 			return profileDir
 		end
-		-- Не дублируем префикс, если скрипт сам обратился к AtlasProfiles/<Nick>/...
 		if clean == profileDir or clean:sub(1, #profileDir + 1) == (profileDir .. "/") then
 			return clean
 		end
@@ -252,12 +399,20 @@ local function loadScript(url)
 	func()
 end
 
+-- =========================
+-- ТОЧКА ВХОДА
+-- =========================
+
 if player.Name == "LimeCVC" then
-	setupAccountWorkspace(player.Name)
-	loadScript(mainScriptUrl)
+	if ensureHiveClaimed(player.Name) then
+		setupAccountWorkspace(player.Name)
+		loadScript(mainScriptUrl)
+	end
 elseif altAccounts[player.Name] then
-	setupAccountWorkspace(player.Name)
-	loadScript(altScriptUrl)
+	if ensureHiveClaimed(player.Name) then
+		setupAccountWorkspace(player.Name)
+		loadScript(altScriptUrl)
+	end
 else
 	warn("Ник " .. player.Name .. " не найден в списке.")
 end

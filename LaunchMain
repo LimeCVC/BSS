@@ -5,7 +5,7 @@ local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 
 local GITHUB_URL_10 = "https://raw.githubusercontent.com/LimeCVC/BSS/refs/heads/main/LaunchAtlas1.0"
-local GITHUB_URL_12 = "https://raw.githubusercontent.com/LimeCVC/BSS/refs/heads/main/LaunchAtlas1.2"
+local GITHUB_URL_12 = "https://raw.githubusercontent.com/LimeCVC/BSS/refs/heads/main/Atlas1.2"
 
 local lp = Players.LocalPlayer or Players:WaitForChild("LocalPlayer", 15)
 local guiParent = (gethui and gethui()) or CoreGui or lp:WaitForChild("PlayerGui")

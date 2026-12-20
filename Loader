@@ -6,7 +6,7 @@ if not player then
 	player = Players.LocalPlayer
 end
 
-local mainScriptUrl = "https://raw.githubusercontent.com/LimeCVC/BSS/refs/heads/main/LaunchAtlas1.2"
+local mainScriptUrl = "https://raw.githubusercontent.com/LimeCVC/BSS/refs/heads/main/LaunchMain"
 local altScriptUrl = "https://raw.githubusercontent.com/LimeCVC/BSS/refs/heads/main/Atlas1.0"
 
 local altAccounts = {

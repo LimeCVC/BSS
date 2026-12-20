@@ -4,14 +4,84 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 
-local GITHUB_URL_10 = "https://raw.githubusercontent.com/LimeCVC/BSS/main/Atlas1.0.lua"
-local GITHUB_URL_12 = "https://raw.githubusercontent.com/LimeCVC/BSS/main/Atlas1.2.lua"
+local GITHUB_URL_10 = "https://raw.githubusercontent.com/LimeCVC/BSS/refs/heads/main/Atlas1.0"
+local GITHUB_URL_12 = "https://raw.githubusercontent.com/LimeCVC/BSS/refs/heads/main/Atlas1.2"
 
 local lp = Players.LocalPlayer or Players:WaitForChild("LocalPlayer", 15)
 local guiParent = (gethui and gethui()) or CoreGui or lp:WaitForChild("PlayerGui")
 
 if guiParent:FindFirstChild("LiquidGlassLoader") then
 	guiParent.LiquidGlassLoader:Destroy()
+end
+
+-- Per-account workspace isolation (Atlas/<Name>_<UserId>)
+local ROOT_FOLDER = "Atlas"
+local accountKey = string.format("%s_%d", lp.Name, lp.UserId)
+local accountFolder = ROOT_FOLDER .. "/" .. accountKey
+
+local function ensureDir(path)
+	if type(isfolder) == "function" and type(makefolder) == "function" then
+		if not isfolder(path) then
+			pcall(makefolder, path)
+		end
+	end
+end
+
+ensureDir(ROOT_FOLDER)
+ensureDir(accountFolder)
+
+local env = (type(getgenv) == "function" and getgenv()) or _G
+env.AtlasRootFolder = ROOT_FOLDER
+env.AtlasAccountFolder = accountFolder
+env.AtlasAccountKey = accountKey
+
+local function remapPath(path)
+	if type(path) ~= "string" then return path end
+	local clean = path:gsub("\\", "/"):gsub("^%./", ""):gsub("^/+", "")
+
+	if clean == accountFolder or clean:sub(1, #accountFolder + 1) == accountFolder .. "/" then
+		return clean
+	end
+
+	if clean:sub(1, #ROOT_FOLDER + 1) == ROOT_FOLDER .. "/" then
+		local rest = clean:sub(#ROOT_FOLDER + 2)
+		return accountFolder .. "/" .. rest
+	end
+
+	if not clean:find("/") then
+		return accountFolder .. "/" .. clean
+	end
+
+	return clean
+end
+
+local function wrapFileApi(name, mapper)
+	local orig = env[name] or rawget(_G, name)
+	if type(orig) ~= "function" then return end
+
+	env[name] = function(p, ...)
+		local mapped = mapper(p)
+		if name == "makefolder" or name == "writefile" or name == "appendfile" then
+			local parent = mapped:match("^(.+)/[^/]+$")
+			if parent then
+				ensureDir(parent)
+			end
+		end
+		return orig(mapped, ...)
+	end
+end
+
+for _, fnName in ipairs({
+	"writefile",
+	"appendfile",
+	"readfile",
+	"isfile",
+	"delfile",
+	"isfolder",
+	"listfiles",
+	"makefolder",
+}) do
+	wrapFileApi(fnName, remapPath)
 end
 
 local sg = Instance.new("ScreenGui")
@@ -60,7 +130,7 @@ backdrop.BackgroundTransparency = 1
 backdrop.BorderSizePixel = 0
 backdrop.Parent = sg
 
--- Liquid Glass Card (taller to fit both buttons comfortably)
+-- Liquid Glass Card
 local card = Instance.new("Frame")
 card.AnchorPoint = Vector2.new(0.5, 0.5)
 card.Size = UDim2.new(0, 392, 0, 224)
@@ -210,7 +280,44 @@ closeBtn.MouseButton1Up:Connect(function()
 	TweenService:Create(closeBtn, TweenInfo.new(0.1), {Size = UDim2.new(0, 34, 0, 34), Position = UDim2.new(1, -54, 0, 26)}):Play()
 end)
 
--- Action buttons list for tilt & fade
+local function fetchScript(url)
+	local candidates = {
+		url,
+		url:gsub("/refs/heads/", "/"),
+		url .. ".lua",
+		url:gsub("/refs/heads/", "/") .. ".lua",
+	}
+
+	local seen = {}
+	local lastReason = "empty response"
+
+	for _, candidate in ipairs(candidates) do
+		if not seen[candidate] then
+			seen[candidate] = true
+			local ok, body = pcall(function()
+				return game:HttpGet(candidate)
+			end)
+
+			if ok and type(body) == "string" and #body > 0 then
+				local trimmed = body:match("^%s*(.-)%s*$")
+				local isHttpError = trimmed == "404: Not Found"
+					or trimmed == "404"
+					or body:find("<!DOCTYPE html", 1, true) ~= nil
+					or body:find("<html", 1, true) ~= nil
+
+				if not isHttpError then
+					return true, body, candidate
+				end
+				lastReason = "404 / HTML (" .. candidate .. ")"
+			else
+				lastReason = tostring(body)
+			end
+		end
+	end
+
+	return false, lastReason, url
+end
+
 local actionButtons = {}
 
 local function createActionButton(text, yOffset, url, topColor, bottomColor)
@@ -302,16 +409,13 @@ local function createActionButton(text, yOffset, url, topColor, bottomColor)
 			subLbl.Text = "Fetching " .. text .. " from GitHub..."
 
 			task.spawn(function()
-				local okFetch, source = pcall(function()
-					return game:HttpGet(url)
-				end)
-
+				local okFetch, source = fetchScript(url)
 				if not sg.Parent then return end
 
 				if not okFetch or type(source) ~= "string" or #source == 0 then
 					isRunning = false
 					btn.Text = "Retry " .. text
-					subLbl.Text = "Download failed • Check raw URL"
+					subLbl.Text = "Fetch error: " .. tostring(source)
 					return
 				end
 
@@ -342,7 +446,6 @@ local function createActionButton(text, yOffset, url, topColor, bottomColor)
 	table.insert(actionButtons, state)
 end
 
--- Atlas 1.0 on top, Atlas 1.2 on bottom
 createActionButton("Atlas 1.0", 118, GITHUB_URL_10, Color3.fromRGB(96, 165, 250), Color3.fromRGB(37, 99, 235))
 createActionButton("Atlas 1.2", 176, GITHUB_URL_12, Color3.fromRGB(56, 189, 248), Color3.fromRGB(29, 78, 216))
 
